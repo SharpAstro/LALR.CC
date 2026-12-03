@@ -40,7 +40,7 @@
          analyzer-pack target below. PrivateAssets="all" keeps it out of
          consumers' compile/runtime closure; the analyzer DLL gets shipped
          inside the package's analyzers/ folder instead. -->
-    <PackageReference Include="YamlDotNet" Version="17.1.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

@@ -36,7 +36,7 @@
   <ItemGroup>
     <!-- YamlDotNet — used to deserialize *.lalr.yaml into GrammarSchema at
          runtime (matches what the source generator does at build time). -->
-    <PackageReference Include="YamlDotNet" Version="17.1.0" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <!--
@@ -54,12 +54,13 @@
     <ProjectReference Include="..\..\..\sharpastro\Console.Lib\src\Console.Lib\Console.Lib.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseLocalConsoleLib)' != 'true'">
-    <!-- Wildcard within the minor, matching how every other consumer of the SharpAstro siblings pins
+    <!-- Wildcard within the minor (its version is in Directory.Packages.props, as every package's is),
+         matching how every other consumer of the SharpAstro siblings pins
          them: they publish X.Y.<ci_run_number>, so a fixed patch has to be hand-edited after each
          release and silently rots instead. This pin was 2.10.501 (two majors behind), which only
          went unnoticed because a sibling working copy on disk wins over the package, so the package
          path was never exercised locally. -->
-    <PackageReference Include="Console.Lib" Version="4.33.*" />
+    <PackageReference Include="Console.Lib" />
   </ItemGroup>
 
   <!--
@@ -79,7 +80,7 @@
     <ProjectReference Include="..\..\..\sharpastro\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseLocalDirLib)' != 'true'">
-    <PackageReference Include="DIR.Lib" Version="9.0.*" />
+    <PackageReference Include="DIR.Lib" />
   </ItemGroup>
 
 </Project>

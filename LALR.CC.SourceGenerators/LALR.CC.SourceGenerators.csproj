@@ -29,11 +29,11 @@
 
   <ItemGroup>
     <!-- Core Roslyn API. PrivateAssets=all keeps it out of the analyzer's published surface. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <!-- YAML deserialiser — runs only at build time inside the analyzer host. Never
          ships into the consumer's runtime binary. GeneratePathProperty exposes
          $(PkgYamlDotNet) for analyzer-packaging hooks if/when we publish a NuGet. -->
-    <PackageReference Include="YamlDotNet" Version="17.1.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Schema POCOs and the Derivation enum are shared *as source* with the runtime
