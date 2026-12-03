@@ -1,11 +1,21 @@
 <Project>
-  <!-- This repo pins every package on its own PackageReference, not centrally, and this file keeps it
-       that way. It matters for where it sits rather than what it holds: MSBuild finds
-       Directory.Packages.props by walking UP from each project and takes the first one, and does not
-       stop at a repository's edge. Without one here, a consumer that builds this repo from source (a
-       submodule, or a junction to a sibling checkout) hands every project below its OWN central
-       versions, and restore refuses each inline Version= with NU1008. -->
+  <!-- Every package version in this repo is here, once; a project names the package and nothing else.
+       Where the file sits matters as much as what it holds: MSBuild finds Directory.Packages.props by
+       walking UP from each project and takes the first one, and does not stop at a repository's edge.
+       Here at the root, it is what a consumer building this repo from source (a submodule, or a junction
+       to a sibling checkout) reaches first, so these projects restore with these versions and never with
+       the consumer's own central list. -->
   <PropertyGroup>
-    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Console.Lib and DIR.Lib float on a minor (the Tui follows their patches); central management
+         refuses a floating version unless told it may. -->
+    <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Console.Lib" Version="4.33.*" />
+    <PackageVersion Include="DIR.Lib" Version="9.0.*" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="YamlDotNet" Version="17.1.0" />
+  </ItemGroup>
 </Project>

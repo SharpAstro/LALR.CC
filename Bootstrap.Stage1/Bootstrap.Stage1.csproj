@@ -37,7 +37,7 @@
          keeps YamlDotNet out of the AOT publish output — it's build-time only.
          (Once we ship a NuGet package for the generator, the analyzer DLL will
          be packaged with its dependencies and consumers won't need this dance.) -->
-    <PackageReference Include="YamlDotNet" Version="17.1.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

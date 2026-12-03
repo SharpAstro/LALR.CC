@@ -11,15 +11,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.v3" />
     <!-- Roslyn test infrastructure for driving the source generator under unit tests
          (CSharpGeneratorDriver, AdditionalText, etc). Generator tests instantiate the
          generator class directly and inspect outputs/diagnostics. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- YamlDotNet is PrivateAssets=all in the generator project, so it doesn't flow
          transitively. Generator tests run the generator inside this process — we need
          YamlDotNet loaded here too. -->
-    <PackageReference Include="YamlDotNet" Version="17.1.0" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <ItemGroup>
