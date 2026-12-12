@@ -580,8 +580,10 @@ is printed.
 - Restore, build (Release), test, stage0-vs-stage1 Accept-output diff.
 - On master push: also pack the runtime nupkg + snupkg and upload as a build artifact.
 - On `v*` tag push: verify the tag matches the csproj `<Version>`, then publish
-  to NuGet using the `NUGET_API_KEY` org secret (`--skip-duplicate` for
-  idempotent re-runs). The `.snupkg` is auto-routed to symbols.nuget.org.
+  to NuGet through nuget.org's trusted publishing: the run's OIDC token is
+  swapped for a one-hour key under the policy for this repo and `dotnet.yml`
+  (SharpAstro/.github#22). `--skip-duplicate` makes re-runs
+  idempotent. The `.snupkg` is auto-routed to symbols.nuget.org.
 
 To cut a release: bump `<Version>` in `LALR.CC/LALR.CC.csproj`,
 commit, tag `vX.Y.Z` matching the version, push the tag.
