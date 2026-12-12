@@ -5,11 +5,10 @@ name: dotnet
 # Triggers:
 #   - push to master       → restore/build/test, pack, upload nupkg+snupkg as
 #                            artifact (no publish)
-#   - push to tag "v*"     → same as master, plus publish to NuGet using
-#                            NUGET_API_KEY (the SharpAstro org-level secret
-#                            with NuGet.org push permissions; needs to be
-#                            granted to this repo under the org's secret
-#                            "Repositories with access" list)
+#   - push to tag "v*"     → same as master, plus publish to NuGet through
+#                            trusted publishing: nuget.org's policy for this
+#                            repo and dotnet.yml swaps the run's OIDC token
+#                            for a one-hour key (SharpAstro/.github#22)
 #   - pull_request → master → restore/build/test only (no pack, no publish),
 #                            except a same-repo PR labelled "preview": that
 #                            also packs and publishes SharpAstro.LALR.CC to
@@ -52,7 +51,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # One preview condition: a pull_request whose PR carries the 'preview' label and whose head
-      # branch lives in THIS repository (a fork PR gets no secrets and must not try).
+      # branch lives in THIS repository (a fork PR gets no OIDC token and must not try).
       IS_PREVIEW: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'preview') && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout
@@ -135,6 +134,11 @@ jobs:
     # spamming NuGet.org with every commit.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # Trusted publishing (SharpAstro/.github#22): the OIDC token is swapped for a key that lives one hour,
+    # so no long-lived key is stored. nuget.org's policy names this repo and this file, dotnet.yml.
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -158,24 +162,38 @@ jobs:
           name: nupkg
           path: packages
 
+      # Right before the push: the key lasts an hour, and one OIDC token buys one key. NUGET_USER is the
+      # nuget.org account that created the policy, not the package owner.
+      - name: NuGet login (OIDC)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
       - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         # --skip-duplicate makes re-runs of the same tag idempotent. The .snupkg
         # alongside is auto-routed to symbols.nuget.org by NuGet.org. Pushing
         # the *.nupkg glob picks both up.
         run: >
           dotnet nuget push "packages/*.nupkg"
-          --api-key "${{ secrets.NUGET_API_KEY }}"
+          --api-key "$NUGET_API_KEY"
           --source https://api.nuget.org/v3/index.json
           --skip-duplicate
 
   # Preview packages. Opt-in by the 'preview' label because nuget.org prereleases are permanent
   # (unlist, never delete). Only for a PR whose head branch is in this repository: a fork PR gets
-  # no secrets and must not try. The tag publish job cannot fire on a pull_request, so nothing is
+  # no OIDC token and must not try. The tag publish job cannot fire on a pull_request, so nothing is
   # pushed twice. --skip-duplicate makes a re-run of the same run and attempt harmless.
   publish-preview:
     needs: build
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'preview') && github.event.pull_request.head.repo.full_name == github.repository
+    # Trusted publishing (SharpAstro/.github#22): the OIDC token is swapped for a key that lives one hour,
+    # so no long-lived key is stored. nuget.org's policy names this repo and this file, dotnet.yml.
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - name: Download package artifacts
         uses: actions/download-artifact@v8
@@ -183,10 +201,17 @@ jobs:
           name: nupkg
           path: packages
 
+      # Right before the push: the key lasts an hour, and one OIDC token buys one key. nuget.org may refuse
+      # the pull_request event (its list of banned events is not published); the first labelled PR shows it here.
+      - name: NuGet login (OIDC)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
       - name: Push preview to NuGet
         # The key goes in through env:, so it is never part of the script text.
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >
           dotnet nuget push "packages/*.nupkg"
           --api-key "$NUGET_API_KEY"
