@@ -147,7 +147,7 @@ public sealed class EditorPaneTests
             .Then(static t => Assert.Contains("3 tokens", Status(t))), "a\r\nb", CrlfGrammar);
     }
 
-    /// <summary>An input with Unix line ends has no \r\n to match: the status shows the two words and no NL token.</summary>
+    /// <summary>An input with Unix line ends has no \r\n to match: the lexer counts `a` and an error item for the LF it has no rule for (it stops there, so `b` is never lexed), and no NL token.</summary>
     [Fact]
     public async Task AnLfInputIsNotGivenCarriageReturns()
     {
