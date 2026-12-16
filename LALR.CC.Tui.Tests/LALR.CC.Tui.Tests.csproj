@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Drives the terminal app as a person does: keys and mouse in, the drawn screen out (ScriptedTerminal). A project of its own because
+       it takes Console.Lib, which the core's tests do not. -->
+  <PropertyGroup>
+    <RootNamespace>LALR.CC.Tui.Tests</RootNamespace>
+    <AssemblyName>LALR.CC.Tui.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Tui\LALR.CC.Tui.csproj" />
+  </ItemGroup>
+
+</Project>
