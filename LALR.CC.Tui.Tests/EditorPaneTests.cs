@@ -4,7 +4,7 @@ using Xunit;
 namespace LALR.CC.Tui.Tests;
 
 /// <summary>The input pane and the grammar pane of the terminal app: what is typed is lexed and parsed, undone and saved (#19).</summary>
-public sealed class EditorPaneTests : IDisposable
+public sealed class EditorPaneTests
 {
     private const string Grammar = """
         symbols: [S, L, word, WS]
@@ -23,8 +23,6 @@ public sealed class EditorPaneTests : IDisposable
 
     // Ctrl+S writes here, in memory, not to disk.
     private readonly Dictionary<string, string> _saved = [];
-
-    public void Dispose() { }
 
     private const string GrammarPath = "words.lalr.yaml";
 
@@ -149,12 +147,12 @@ public sealed class EditorPaneTests : IDisposable
             .Then(static t => Assert.Contains("3 tokens", Status(t))), "a\r\nb", CrlfGrammar);
     }
 
-    /// <summary>An input with Unix line ends has no \r\n to match: the same grammar gives no NL token.</summary>
+    /// <summary>An input with Unix line ends has no \r\n to match: the status shows the two words and no NL token.</summary>
     [Fact]
     public async Task AnLfInputIsNotGivenCarriageReturns()
     {
         await RunAsync(new ScriptedTerminal()
-            .Then(static t => Assert.DoesNotContain("3 tokens", Status(t))), "a\nb", CrlfGrammar);
+            .Then(static t => Assert.Contains("2 tokens", Status(t))), "a\nb", CrlfGrammar);
     }
 
     /// <summary>A drag that started in the editor stays the editor's, wherever the pointer goes, and typing replaces what it selected.</summary>
