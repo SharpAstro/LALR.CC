@@ -39,6 +39,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Zig", "Zig", "{06E6A6AD-7AD
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Examples.Zig", "examples\Zig\Examples.Zig.csproj", "{A058790B-5B7F-4311-91E0-5EA98DB4A457}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LALR.CC.Tui.Tests", "LALR.CC.Tui.Tests\LALR.CC.Tui.Tests.csproj", "{B207C288-DAE8-4EAB-9838-26539E9980F3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -205,6 +207,18 @@ Global
 		{A058790B-5B7F-4311-91E0-5EA98DB4A457}.Release|x64.Build.0 = Release|Any CPU
 		{A058790B-5B7F-4311-91E0-5EA98DB4A457}.Release|x86.ActiveCfg = Release|Any CPU
 		{A058790B-5B7F-4311-91E0-5EA98DB4A457}.Release|x86.Build.0 = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|x64.Build.0 = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Debug|x86.Build.0 = Debug|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|x64.ActiveCfg = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|x64.Build.0 = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|x86.ActiveCfg = Release|Any CPU
+		{B207C288-DAE8-4EAB-9838-26539E9980F3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
