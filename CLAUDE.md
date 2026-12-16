@@ -20,6 +20,9 @@ dotnet test LALR.CC.Tests/LALR.CC.Tests.csproj -c Debug
 # Run the test project directly (also via MTP — equivalent, faster startup)
 dotnet run --project LALR.CC.Tests/LALR.CC.Tests.csproj -c Debug
 
+# The terminal app's tests (keys and mouse in, the drawn screen out; no console needed)
+dotnet test LALR.CC.Tui.Tests/LALR.CC.Tui.Tests.csproj -c Debug
+
 # Run a subset of tests (xUnit v3 on MTP exposes the standard MTP --filter-* options)
 dotnet run --project LALR.CC.Tests/LALR.CC.Tests.csproj -c Debug -- --filter-method "*PipeRuneIterator*"
 

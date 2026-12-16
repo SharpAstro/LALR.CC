@@ -70,7 +70,8 @@ internal static class Program
             catch (Exception) { initialInputText = ""; }
         }
 
-        await using var term = new CL.VirtualTerminal();
+        // Drags only: with every motion reported the pointer would wake the loop on each cell it passes over.
+        await using var term = new CL.VirtualTerminal { MouseTracking = CL.MouseTracking.ButtonMotion };
         await term.InitAsync();
 
         if (term.IsInputRedirected || term.IsOutputRedirected)
@@ -175,6 +176,10 @@ internal static class Program
         return s;
     }
 
+    /// <summary>The app over a grammar's text and an input's, on a terminal that is set up already: what Main runs, and a test.</summary>
+    internal static Task RunAsync(CL.IVirtualTerminal term, string grammarPath, string yamlText, string inputText)
+        => RunUi(term, new Options { GrammarPath = grammarPath }, CompileSession(yamlText), inputText, yamlText);
+
     private static async Task RunUi(
         CL.IVirtualTerminal term,
         Options opts,
@@ -186,12 +191,16 @@ internal static class Program
         var middleMode = MiddleMode.Input;
         var rightMode = RightMode.ParseTree;
         // Last text we wrote to (or read from) disk. The grammar editor's
-        // dirty flag is derived from `grammarState.GetText() != savedYamlText`,
+        // dirty flag is derived from `grammarEditor.Text != savedYamlText`,
         // and Ctrl+S replaces this with the freshly-saved buffer. Defining
         // dirty as a derived value (not a boolean we have to remember to flip)
         // means an undo back to the saved state automatically clears the
         // asterisk in the header.
-        var savedYamlText = initialYamlText;
+        // The editor holds '\n' line ends whatever the file has, so this is the
+        // text as the editor gives it, and a save puts the file's own ends back.
+        var grammarEditor = new TextEditorState { Text = initialYamlText };
+        var savedYamlText = grammarEditor.Text;
+        var yamlLineEnd = initialYamlText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         // Status message shown briefly in the help bar after a save. Cleared
         // on the next keystroke so it doesn't linger.
         string? saveStatus = null;
@@ -221,18 +230,12 @@ internal static class Program
         // Two text areas share the middle viewport — only one renders at a time
         // depending on middleMode. Keeping both around means the user's edit
         // state is preserved across mode switches.
-        var inputState = new CL.TextAreaState(initialInputText);
-        var inputArea = new CL.TextArea(middleVp);
-        inputArea.State = inputState;
+        var inputEditor = new TextEditorState { Text = initialInputText };
+        var inputArea = new CL.TextArea(middleVp) { Editor = inputEditor };
 
-        // Seed the YAML editor from the in-memory text Main already read off
-        // disk — cheaper than a second File.ReadAllText and guarantees the
-        // editor matches `savedYamlText` byte-for-byte (otherwise a stray
-        // newline difference would mark the buffer dirty on first paint).
-        var grammarState = new CL.TextAreaState(initialYamlText);
-        var grammarArea = new CL.TextArea(middleVp);
-        grammarArea.State = grammarState;
-        grammarState.MoveDocumentStart();
+        // The YAML editor was seeded above from the in-memory text Main already
+        // read off disk — cheaper than a second File.ReadAllText.
+        var grammarArea = new CL.TextArea(middleVp) { Editor = grammarEditor };
 
         // Parse-tree (right pane, default) and the parse-table list — same
         // viewport, switched by F-keys.
@@ -261,11 +264,10 @@ internal static class Program
                 parseTree.Root(ParseTreeRoot.Build(null, session.Grammar, session.CompileError ?? "no lexer"), expandRoot: true);
                 return;
             }
-            // Zero-alloc input feed: build a 2-segment ReadOnlySequence<byte>
-            // straight over the gap buffer's two halves. Both passes (token
-            // count and parser) finish synchronously enough relative to the
-            // backing array's lifetime that the memory stays valid.
-            var seq = JoinSegments(inputState.MemoryBeforeGap, inputState.MemoryAfterGap);
+            // The lexer reads UTF-8 and the editor holds UTF-16, so the text is
+            // encoded once here, for both passes (token count and parser). This
+            // runs after an edit, never on a plain repaint.
+            var seq = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(inputEditor.Text));
             try
             {
                 tokenCount = await CountTokensAsync(seq, session.Lexer);
@@ -316,7 +318,7 @@ internal static class Program
             // (every transient mid-edit YAML state went through SchemaCompiler
             // + Parser table generation) and the lexer subtree visibly froze
             // when a partial edit broke compilation.
-            var newYaml = grammarState.GetText();
+            var newYaml = grammarEditor.Text;
             var newSession = CompileSession(newYaml);
             session.Schema = newSession.Schema;
             session.Grammar = newSession.Grammar;
@@ -329,14 +331,14 @@ internal static class Program
             await ReparseAsync();
         }
 
-        bool IsGrammarDirty() => !string.Equals(grammarState.GetText(), savedYamlText, StringComparison.Ordinal);
+        bool IsGrammarDirty() => !string.Equals(grammarEditor.Text, savedYamlText, StringComparison.Ordinal);
 
         async Task SaveAndRecompileAsync()
         {
-            var buffer = grammarState.GetText();
+            var buffer = grammarEditor.Text;
             try
             {
-                await File.WriteAllTextAsync(opts.GrammarPath, buffer);
+                await File.WriteAllTextAsync(opts.GrammarPath, buffer.Replace("\n", yamlLineEnd, StringComparison.Ordinal));
                 savedYamlText = buffer;
                 saveStatus = $"saved {Path.GetFileName(opts.GrammarPath)}";
             }
@@ -429,8 +431,8 @@ internal static class Program
                 {
                     Focus.Schema => $" schema  {schemaTree.CursorIndex + 1}/{Math.Max(1, schemaTree.ItemCount)}  {NodeTitle(schemaTree.Selected)}",
                     Focus.Input  => middleMode == MiddleMode.Input
-                        ? FormatInputStatus(inputState, tokenCount)
-                        : FormatGrammarStatus(grammarState, IsGrammarDirty()),
+                        ? FormatInputStatus(inputEditor, tokenCount)
+                        : FormatGrammarStatus(grammarEditor, IsGrammarDirty()),
                     Focus.Tree   => rightMode == RightMode.ParseTree
                         ? $" tree    {parseTree.CursorIndex + 1}/{Math.Max(1, parseTree.ItemCount)}  {NodeTitle(parseTree.Selected)}"
                         : $" table   state {parseTable.CursorIndex} of {session.ParseRows.Count}",
@@ -452,15 +454,15 @@ internal static class Program
             if (focus == Focus.Input)
             {
                 keys = middleMode == MiddleMode.Input
-                    ? "[Tab] next  [↑/↓/←/→] move  [Ctrl+←/→] word  type to insert  [Ctrl+C] quit"
-                    : "[Tab] next  [↑/↓/←/→] move  [Ctrl+←/→] word  [Ctrl+S] save+recompile  [Ctrl+C] quit";
+                    ? "[Shift+Tab] pane  [Shift+←/→] select  [Ctrl+Z] undo  [Ctrl+C] quit"
+                    : "[Shift+Tab] pane  [Shift+←/→] select  [Ctrl+Z] undo  [Ctrl+S] save  [Ctrl+C] quit";
             }
             else
             {
                 keys = "[Tab] next  [↑/↓] move  [←/→] collapse/expand  [q] quit";
             }
             help
-                .Text(" " + keys + "    " + fHints)
+                .Text(" " + keys + " " + fHints)
                 .Style(new CL.VtStyle(CL.SgrColor.BrightBlack, CL.SgrColor.Black))
                 .Render();
         }
@@ -505,6 +507,36 @@ internal static class Program
 
         void SetFocus(Focus next) { focus = next; RenderAll(); }
 
+        // What the two editors' texts were when they were last acted on. An edit
+        // is told by the text having changed, not by which key was pressed:
+        // Backspace, undo and a paste change it as a letter does.
+        (long Input, long Grammar) EditorVersions() => (inputEditor.Buffer.Version, grammarEditor.Buffer.Version);
+        var seenVersions = EditorVersions();
+
+        // After an event went to an editor: an edited input is parsed again at
+        // once (cheap: same parser, new bytes). An edited grammar only changes
+        // its buffer and the dirty mark in the header; the recompile waits for
+        // Ctrl+S, because the pipeline (yaml deserialize → schema compile →
+        // parser-table generate) is expensive and noisy on YAML mid-edit.
+        async Task ShowEditorAsync()
+        {
+            var versions = EditorVersions();
+            if (versions.Input != seenVersions.Input) await ReparseAsync();
+            if (versions.Grammar != seenVersions.Grammar) RenderHeader();
+            seenVersions = versions;
+            RenderPanes();
+            RenderStatus();
+        }
+
+        Focus? PaneAt(CL.MouseEvent m)
+            => schemaTree.HitTest(m.X, m.Y) is not null ? Focus.Schema
+                : (middleMode == MiddleMode.Input ? inputArea : grammarArea).HitTest(m.X, m.Y) is not null ? Focus.Input
+                : (rightMode == RightMode.ParseTree ? parseTree.HitTest(m.X, m.Y) : parseTable.HitTest(m.X, m.Y)) is not null ? Focus.Tree
+                : null;
+
+        // The pane the primary button went down in, while it is down.
+        Focus? pressedPane = null;
+
         RenderAll();
 
         var quit = false;
@@ -520,13 +552,14 @@ internal static class Program
 
             if (ev.Mouse is { } m)
             {
-                Focus? clickedPane = null;
-                if (schemaTree.HitTest(m.X, m.Y) is not null) clickedPane = Focus.Schema;
-                else if ((middleMode == MiddleMode.Input ? inputArea.HitTest(m.X, m.Y) : grammarArea.HitTest(m.X, m.Y)) is not null) clickedPane = Focus.Input;
-                else if ((rightMode == RightMode.ParseTree ? parseTree.HitTest(m.X, m.Y) : parseTable.HitTest(m.X, m.Y)) is not null) clickedPane = Focus.Tree;
+                // A drag and its release are the pane's the button went down in, and
+                // a pointer passing over with no button down is nobody's.
+                var clickedPane = m.IsMotion || m.IsRelease ? pressedPane : PaneAt(m);
+                if (m.IsRelease) pressedPane = null;
 
                 if (clickedPane is { } pn)
                 {
+                    if (m is { IsMotion: false, IsRelease: false, Button: 0 }) pressedPane = pn;
                     if (focus != pn) SetFocus(pn);
                     var consumed = pn switch
                     {
@@ -594,33 +627,9 @@ internal static class Program
 
             if (focus == Focus.Input)
             {
-                // Route to the active editor (input or grammar). Source-input
-                // edits reparse immediately (cheap — same parser, new bytes).
-                // Grammar-YAML edits just mutate the buffer; the recompile is
-                // deferred to Ctrl+S because the per-keystroke pipeline (yaml
-                // deserialize → schema compile → parser-table generate) is
-                // both expensive and visually noisy when the YAML is mid-edit.
+                // Route to the active editor (input or grammar).
                 var area = middleMode == MiddleMode.Input ? inputArea : grammarArea;
-                var moved = area.HandleKey(ev.Key, ev.Modifiers);
-                var typed = !moved && area.HandleChar(ev);
-                if (moved || typed)
-                {
-                    if (typed)
-                    {
-                        if (middleMode == MiddleMode.GrammarEditor)
-                        {
-                            // Buffer-only change. The dirty flag picks this up
-                            // automatically via savedYamlText comparison; no
-                            // recompile until the user hits Ctrl+S.
-                        }
-                        else
-                        {
-                            await ReparseAsync();
-                        }
-                    }
-                    RenderPanes();
-                    RenderStatus();
-                }
+                if (area.HandleKey(ev.Key, ev.Modifiers) || area.HandleChar(ev)) await ShowEditorAsync();
                 continue;
             }
 
@@ -646,18 +655,14 @@ internal static class Program
         }
     }
 
-    private static string FormatInputStatus(CL.TextAreaState s, int tokenCount)
-    {
-        var (line, col) = s.CursorLineColumn;
-        return $" line {line + 1}, col {col + 1} (byte)  ·  {s.Length} bytes  ·  {tokenCount} tokens";
-    }
+    // Line and column count from 1, the column in characters as a person counts them.
+    private static string FormatInputStatus(TextEditorState s, int tokenCount)
+        => $" line {s.Line + 1}, col {s.Column + 1}  ·  {Lines(s)}  ·  {tokenCount} tokens";
 
-    private static string FormatGrammarStatus(CL.TextAreaState s, bool dirty)
-    {
-        var (line, col) = s.CursorLineColumn;
-        var saveHint = dirty ? "[Ctrl+S to save]" : "saved";
-        return $" grammar  line {line + 1}, col {col + 1}  ·  {s.Length} bytes  ·  {saveHint}";
-    }
+    private static string FormatGrammarStatus(TextEditorState s, bool dirty)
+        => $" grammar  line {s.Line + 1}, col {s.Column + 1}  ·  {Lines(s)}  ·  {(dirty ? "[Ctrl+S to save]" : "saved")}";
+
+    private static string Lines(TextEditorState s) => s.LineCount == 1 ? "1 line" : $"{s.LineCount} lines";
 
     private static string NodeTitle(Node? n)
     {
@@ -707,32 +712,6 @@ internal static class Program
             n++;
         }
         return n;
-    }
-
-    /// <summary>
-    /// Builds a two-segment <see cref="ReadOnlySequence{T}"/> covering the
-    /// pre-gap and post-gap halves of the editor buffer. Avoids allocating a
-    /// flat <c>byte[]</c> per keystroke; the lexer's PipeReader walks segments
-    /// natively.
-    /// </summary>
-    private static ReadOnlySequence<byte> JoinSegments(ReadOnlyMemory<byte> a, ReadOnlyMemory<byte> b)
-    {
-        if (a.IsEmpty) return new ReadOnlySequence<byte>(b);
-        if (b.IsEmpty) return new ReadOnlySequence<byte>(a);
-        var first = new MemSegment(a);
-        var last = first.Append(b);
-        return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
-    }
-
-    private sealed class MemSegment : ReadOnlySequenceSegment<byte>
-    {
-        public MemSegment(ReadOnlyMemory<byte> mem) { Memory = mem; }
-        public MemSegment Append(ReadOnlyMemory<byte> next)
-        {
-            var seg = new MemSegment(next) { RunningIndex = RunningIndex + Memory.Length };
-            Next = seg;
-            return seg;
-        }
     }
 
     private static void PrintNonInteractive(Options opts, Session s, string initialInputText)

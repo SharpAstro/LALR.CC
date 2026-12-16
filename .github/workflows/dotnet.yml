@@ -102,6 +102,9 @@ jobs:
       - name: Test
         run: dotnet test LALR.CC.Tests/LALR.CC.Tests.csproj -c Release --no-build --nologo
 
+      - name: Test the terminal app
+        run: dotnet test LALR.CC.Tui.Tests/LALR.CC.Tui.Tests.csproj -c Release --no-build --nologo
+
       # Stage parity check — stage0 (inline grammar) and stage1 (YAML pipeline)
       # must produce byte-identical Accept output. If they diverge, something
       # in the YAML/schema/generator stack regressed and stage0 is the truth.

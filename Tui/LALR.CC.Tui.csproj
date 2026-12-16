@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LALR.CC\LALR.CC.csproj" />
+    <InternalsVisibleTo Include="LALR.CC.Tui.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -60,7 +61,7 @@
          release and silently rots instead. This pin was 2.10.501 (two majors behind), which only
          went unnoticed because a sibling working copy on disk wins over the package, so the package
          path was never exercised locally. -->
-    <PackageReference Include="Console.Lib" />
+    <PackageReference Include="SharpAstro.Console" />
   </ItemGroup>
 
   <!--
@@ -80,7 +81,7 @@
     <ProjectReference Include="..\..\..\sharpastro\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseLocalDirLib)' != 'true'">
-    <PackageReference Include="DIR.Lib" />
+    <PackageReference Include="SharpAstro.DIR" />
   </ItemGroup>
 
 </Project>
