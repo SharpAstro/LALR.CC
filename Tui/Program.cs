@@ -176,17 +176,23 @@ internal static class Program
         return s;
     }
 
-    /// <summary>The app over a grammar's text and an input's, on a terminal that is set up already: what Main runs, and a test.</summary>
-    internal static Task RunAsync(CL.IVirtualTerminal term, string grammarPath, string yamlText, string inputText)
-        => RunUi(term, new Options { GrammarPath = grammarPath }, CompileSession(yamlText), inputText, yamlText);
+    /// <summary>
+    /// The app over a grammar's text and an input's, on a terminal that is set up already. Only the tests use it: Main
+    /// sets the terminal up itself and calls <see cref="RunUi"/>. <paramref name="writeFile"/> (path, text) is the
+    /// seam for Ctrl+S, so a test saves in memory; it defaults to a write to disk.
+    /// </summary>
+    internal static Task RunAsync(CL.IVirtualTerminal term, string grammarPath, string yamlText, string inputText, Func<string, string, Task>? writeFile = null)
+        => RunUi(term, new Options { GrammarPath = grammarPath }, CompileSession(yamlText), inputText, yamlText, writeFile);
 
     private static async Task RunUi(
         CL.IVirtualTerminal term,
         Options opts,
         Session session,
         string initialInputText,
-        string initialYamlText)
+        string initialYamlText,
+        Func<string, string, Task>? writeFile = null)
     {
+        writeFile ??= static (path, text) => File.WriteAllTextAsync(path, text);
         var focus = Focus.Input;
         var middleMode = MiddleMode.Input;
         var rightMode = RightMode.ParseTree;
@@ -231,6 +237,9 @@ internal static class Program
         // depending on middleMode. Keeping both around means the user's edit
         // state is preserved across mode switches.
         var inputEditor = new TextEditorState { Text = initialInputText };
+        // The editor holds '\n' line ends whatever the input has; the lexer is fed the input's own ends again
+        // (as the file had them), so a grammar with an explicit \r\n rule sees what the compiled parser would.
+        var inputLineEnd = initialInputText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var inputArea = new CL.TextArea(middleVp) { Editor = inputEditor };
 
         // The YAML editor was seeded above from the in-memory text Main already
@@ -267,7 +276,7 @@ internal static class Program
             // The lexer reads UTF-8 and the editor holds UTF-16, so the text is
             // encoded once here, for both passes (token count and parser). This
             // runs after an edit, never on a plain repaint.
-            var seq = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(inputEditor.Text));
+            var seq = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(inputEditor.Text.Replace("\n", inputLineEnd, StringComparison.Ordinal)));
             try
             {
                 tokenCount = await CountTokensAsync(seq, session.Lexer);
@@ -338,7 +347,7 @@ internal static class Program
             var buffer = grammarEditor.Text;
             try
             {
-                await File.WriteAllTextAsync(opts.GrammarPath, buffer.Replace("\n", yamlLineEnd, StringComparison.Ordinal));
+                await writeFile(opts.GrammarPath, buffer.Replace("\n", yamlLineEnd, StringComparison.Ordinal));
                 savedYamlText = buffer;
                 saveStatus = $"saved {Path.GetFileName(opts.GrammarPath)}";
             }
