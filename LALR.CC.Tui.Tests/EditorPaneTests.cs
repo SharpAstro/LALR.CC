@@ -21,18 +21,22 @@ public sealed class EditorPaneTests : IDisposable
 
     private const ConsoleModifiers Ctrl = ConsoleModifiers.Control;
 
-    private readonly string _folder = Directory.CreateTempSubdirectory("lalr-tui-tests").FullName;
+    // Ctrl+S writes here, in memory, not to disk.
+    private readonly Dictionary<string, string> _saved = [];
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() { }
 
-    private string GrammarPath => Path.Combine(_folder, "words.lalr.yaml");
+    private const string GrammarPath = "words.lalr.yaml";
 
     // Runs the app over the script, which a Ctrl+C ends.
     private async Task RunAsync(ScriptedTerminal terminal, string input = "", string grammar = Grammar)
     {
-        await File.WriteAllTextAsync(GrammarPath, grammar, TestContext.Current.CancellationToken);
         terminal.Key(ConsoleKey.C, Ctrl);
-        await Program.RunAsync(terminal, GrammarPath, grammar, input);
+        await Program.RunAsync(terminal, GrammarPath, grammar, input, (path, text) =>
+        {
+            _saved[path] = text;
+            return Task.CompletedTask;
+        });
     }
 
     private static string Status(ScriptedTerminal terminal) => terminal.Row(terminal.Size.Height - 1);
@@ -106,7 +110,7 @@ public sealed class EditorPaneTests : IDisposable
             .Key(ConsoleKey.S, Ctrl)
             .Then(static t => Assert.DoesNotContain("yaml*", Header(t))));
 
-        Assert.StartsWith("# note", await File.ReadAllTextAsync(GrammarPath, TestContext.Current.CancellationToken));
+        Assert.StartsWith("# note", _saved[GrammarPath]);
     }
 
     /// <summary>A grammar with Windows line ends is not changed by being opened, and keeps them when it is saved.</summary>
@@ -121,7 +125,36 @@ public sealed class EditorPaneTests : IDisposable
             .Key(ConsoleKey.S, Ctrl)
             .Then(static t => Assert.DoesNotContain("yaml*", Header(t))), grammar: windows);
 
-        Assert.Equal("# \r\n" + windows, await File.ReadAllTextAsync(GrammarPath, TestContext.Current.CancellationToken));
+        Assert.Equal("# \r\n" + windows, _saved[GrammarPath]);
+    }
+
+    private const string CrlfGrammar = """
+        symbols: [S, L, word, NL]
+        productions:
+          - rules:
+              - { lhs: S, rhs: [L] }
+              - { lhs: L, rhs: [word] }
+              - { lhs: L, rhs: [L, word] }
+        lexer:
+          root:
+            - { symbol: word, match: '[a-z]+' }
+            - { symbol: NL, match: '\r\n' }
+        """;
+
+    /// <summary>An input with Windows line ends is lexed with them, as the compiled parser would see the file: the \r\n rule matches.</summary>
+    [Fact]
+    public async Task ACrlfInputIsLexedWithItsLineEnds()
+    {
+        await RunAsync(new ScriptedTerminal()
+            .Then(static t => Assert.Contains("3 tokens", Status(t))), "a\r\nb", CrlfGrammar);
+    }
+
+    /// <summary>An input with Unix line ends has no \r\n to match: the same grammar gives no NL token.</summary>
+    [Fact]
+    public async Task AnLfInputIsNotGivenCarriageReturns()
+    {
+        await RunAsync(new ScriptedTerminal()
+            .Then(static t => Assert.DoesNotContain("3 tokens", Status(t))), "a\nb", CrlfGrammar);
     }
 
     /// <summary>A drag that started in the editor stays the editor's, wherever the pointer goes, and typing replaces what it selected.</summary>
