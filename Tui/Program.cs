@@ -239,6 +239,7 @@ internal static class Program
         var inputEditor = new TextEditorState { Text = initialInputText };
         // The editor holds '\n' line ends whatever the input has; the lexer is fed the input's own ends again
         // (as the file had them), so a grammar with an explicit \r\n rule sees what the compiled parser would.
+        // One end for the whole text: a file with mixed ends (or a lone CR, which the editor reads as a line end) is made uniform.
         var inputLineEnd = initialInputText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var inputArea = new CL.TextArea(middleVp) { Editor = inputEditor };
 
