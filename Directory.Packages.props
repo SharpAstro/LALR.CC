@@ -12,8 +12,11 @@
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="SharpAstro.Console" Version="6.5.*" />
-    <PackageVersion Include="SharpAstro.DIR" Version="12.2.*" />
+    <!-- SharpAstro.Console and SharpAstro.DIR move together: the Tui names RGBAColor32, which comes from
+         SharpAstro.Raster (namespace SharpAstro.Raster) from DIR.Lib 13.0 on, and a Console.Lib 6.x does not load
+         beside DIR.Lib 13 or 14 (Console.Lib MIGRATION.md, 7.0). -->
+    <PackageVersion Include="SharpAstro.Console" Version="7.0.*" />
+    <PackageVersion Include="SharpAstro.DIR" Version="14.0.*" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="YamlDotNet" Version="17.1.0" />
