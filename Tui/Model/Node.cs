@@ -1,5 +1,6 @@
 using CL = global::Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Layout = DIR.Lib.Layout;
 
 namespace LALR.CC.Tui.Model;

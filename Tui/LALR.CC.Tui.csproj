@@ -65,7 +65,7 @@
   </ItemGroup>
 
   <!--
-    DIR.Lib provides Layout.Node / Layout.Builder / RGBAColor32, and is referenced DIRECTLY. The TUI's rows and
+    DIR.Lib provides Layout.Node / Layout.Builder, and is referenced DIRECTLY. The TUI's rows and
     tree nodes describe themselves as layout trees (Console.Lib 4.10's IRowLayout and
     ITreeNode.BuildNodeContent), so DIR.Lib types now appear in this project's own source. It does
     arrive transitively through Console.Lib either way, but leaning on a transitive for types you name
@@ -73,6 +73,11 @@
     than a dependency. Same local-sibling switch as Console.Lib above, so the two cannot disagree
     about whether they are packages or projects; a project Console.Lib plus a package DIR.Lib would
     load two DIR.Lib identities.
+    RGBAColor32 is SharpAstro.Raster's (namespace SharpAstro.Raster), not DIR.Lib's. It reaches the Tui through
+    SharpAstro.DIR's package, whose layout API (Layout.Builder.Text, Bg) takes it. There is deliberately no direct
+    SharpAstro.Raster reference: DIR.Lib cannot drop the type without changing its own API, and with the sibling
+    switch on, DIR.Lib compiles Raster from the Codecs clone (UseLocalSharpAstroRaster). A package reference here
+    would then give two builds of SharpAstro.Raster, the same trap as two DIR.Lib identities.
   -->
   <PropertyGroup>
     <UseLocalDirLib Condition="'$(UseLocalDirLib)' == '' AND '$(UseLocalConsoleLib)' == 'true' AND Exists('..\..\..\sharpastro\DIR.Lib\src\DIR.Lib\DIR.Lib.csproj')">true</UseLocalDirLib>
