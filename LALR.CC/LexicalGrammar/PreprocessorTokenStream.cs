@@ -257,8 +257,8 @@ public sealed class PreprocessorTokenStream : RewritingTokenStream
     /// <summary>
     /// Evaluate the expression after <c>#if</c> / <c>#elif</c>. Delegates to
     /// <see cref="PreprocessorExpressionEvaluator"/> for the full C
-    /// constant-expression sub-language: integer literals (decimal/hex),
-    /// <c>defined(NAME)</c>, arithmetic / comparison / logical / bitwise /
+    /// constant-expression sub-language: integer literals (decimal/hex/octal,
+    /// signed or unsigned), <c>defined(NAME)</c>, arithmetic / comparison / logical / bitwise /
     /// ternary operators, parens, and object-like macro expansion via the
     /// rewrite hook so <c>#if VERSION &gt;= 2</c> works. A host-supplied
     /// <see cref="EvaluateCondition"/> takes over the whole evaluation.
