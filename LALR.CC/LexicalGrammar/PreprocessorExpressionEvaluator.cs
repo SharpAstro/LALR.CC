@@ -26,9 +26,13 @@ namespace LALR.CC.LexicalGrammar;
 /// identifier remaining after macro expansion has the value 0".
 /// </para>
 /// <para>
-/// All arithmetic uses <c>long</c>. Integer overflow follows C# semantics
-/// (wrap on signed overflow). Division by zero throws — same surface as
-/// <c>checked</c> arithmetic; callers see the exception bubble up.
+/// Arithmetic is done in <c>intmax_t</c> or <c>uintmax_t</c> (64 bits), as
+/// C11 6.10.1p4 says. A constant is unsigned when it has a <c>u</c> suffix or
+/// is past <c>long.MaxValue</c>, and the operators apply the usual arithmetic
+/// conversions: when either operand is unsigned, so is the operation.
+/// Comparisons, <c>!</c>, <c>&amp;&amp;</c>, <c>||</c> and <c>defined</c>
+/// give a signed 0 or 1. Integer overflow follows C# semantics (wrap).
+/// Division by zero throws; callers see the exception bubble up.
 /// </para>
 /// </remarks>
 public static class PreprocessorExpressionEvaluator
@@ -119,7 +123,7 @@ public static class PreprocessorExpressionEvaluator
 
         var parser = new Parser(expanded, isDefined);
         var value = parser.ParseTernary();
-        return value != 0;
+        return value.IsTrue;
     }
 
     private static bool IsIdent(string s)
@@ -127,6 +131,17 @@ public static class PreprocessorExpressionEvaluator
         if (string.IsNullOrEmpty(s)) return false;
         var c = s[0];
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    }
+
+    /// <summary>A 64-bit value of <c>intmax_t</c> or <c>uintmax_t</c>.</summary>
+    private readonly struct Value(ulong bits, bool isUnsigned)
+    {
+        public ulong Bits { get; } = bits;
+        public bool IsUnsigned { get; } = isUnsigned;
+        public bool IsTrue => Bits != 0;
+
+        public static Value Signed(long value) => new(unchecked((ulong)value), false);
+        public static Value Bool(bool value) => new(value ? 1UL : 0UL, false);
     }
 
     private sealed class Parser
@@ -158,147 +173,170 @@ public static class PreprocessorExpressionEvaluator
         //   ternary > || > && > | > ^ > & > == != > < > <= >= > << >> > + -
         //   > * / % > unary (! ~ + -) > primary
 
-        public long ParseTernary()
+        public Value ParseTernary()
         {
             var cond = ParseLOr();
             if (TryConsume("?"))
             {
                 var thenV = ParseTernary();
-                if (!TryConsume(":")) { return cond != 0 ? thenV : 0; }
-                var elseV = ParseTernary();
-                return cond != 0 ? thenV : elseV;
+                var elseV = TryConsume(":") ? ParseTernary() : Value.Signed(0);
+                // Both arms decide the type, the arm not taken included.
+                return new Value(cond.IsTrue ? thenV.Bits : elseV.Bits, thenV.IsUnsigned || elseV.IsUnsigned);
             }
             return cond;
         }
 
-        private long ParseLOr()
+        private Value ParseLOr()
         {
             var l = ParseLAnd();
             while (TryConsume("||"))
             {
                 var r = ParseLAnd();
-                l = (l != 0 || r != 0) ? 1 : 0;
+                l = Value.Bool(l.IsTrue || r.IsTrue);
             }
             return l;
         }
 
-        private long ParseLAnd()
+        private Value ParseLAnd()
         {
             var l = ParseBOr();
             while (TryConsume("&&"))
             {
                 var r = ParseBOr();
-                l = (l != 0 && r != 0) ? 1 : 0;
+                l = Value.Bool(l.IsTrue && r.IsTrue);
             }
             return l;
         }
 
-        private long ParseBOr()
+        private Value ParseBOr()
         {
             var l = ParseBXor();
             while (Peek() == "|" && !LookaheadIs("||"))
             {
                 _pos++;
                 var r = ParseBXor();
-                l = l | r;
+                l = new Value(l.Bits | r.Bits, l.IsUnsigned || r.IsUnsigned);
             }
             return l;
         }
 
-        private long ParseBXor()
+        private Value ParseBXor()
         {
             var l = ParseBAnd();
             while (TryConsume("^"))
             {
                 var r = ParseBAnd();
-                l = l ^ r;
+                l = new Value(l.Bits ^ r.Bits, l.IsUnsigned || r.IsUnsigned);
             }
             return l;
         }
 
-        private long ParseBAnd()
+        private Value ParseBAnd()
         {
             var l = ParseEqu();
             while (Peek() == "&" && !LookaheadIs("&&"))
             {
                 _pos++;
                 var r = ParseEqu();
-                l = l & r;
+                l = new Value(l.Bits & r.Bits, l.IsUnsigned || r.IsUnsigned);
             }
             return l;
         }
 
-        private long ParseEqu()
+        private Value ParseEqu()
         {
             var l = ParseRel();
             while (true)
             {
-                if (TryConsume("==")) { l = l == ParseRel() ? 1 : 0; }
-                else if (TryConsume("!=")) { l = l != ParseRel() ? 1 : 0; }
+                // Equal bits are equal values under either type.
+                if (TryConsume("==")) { l = Value.Bool(l.Bits == ParseRel().Bits); }
+                else if (TryConsume("!=")) { l = Value.Bool(l.Bits != ParseRel().Bits); }
                 else { return l; }
             }
         }
 
-        private long ParseRel()
+        private Value ParseRel()
         {
             var l = ParseShift();
             while (true)
             {
-                if (TryConsume("<=")) { l = l <= ParseShift() ? 1 : 0; }
-                else if (TryConsume(">=")) { l = l >= ParseShift() ? 1 : 0; }
-                else if (Peek() == "<" && !LookaheadIs("<<")) { _pos++; l = l < ParseShift() ? 1 : 0; }
-                else if (Peek() == ">" && !LookaheadIs(">>")) { _pos++; l = l > ParseShift() ? 1 : 0; }
+                if (TryConsume("<=")) { l = Value.Bool(Compare(l, ParseShift()) <= 0); }
+                else if (TryConsume(">=")) { l = Value.Bool(Compare(l, ParseShift()) >= 0); }
+                else if (Peek() == "<" && !LookaheadIs("<<")) { _pos++; l = Value.Bool(Compare(l, ParseShift()) < 0); }
+                else if (Peek() == ">" && !LookaheadIs(">>")) { _pos++; l = Value.Bool(Compare(l, ParseShift()) > 0); }
                 else { return l; }
             }
         }
 
-        private long ParseShift()
+        private static int Compare(Value l, Value r)
+            => l.IsUnsigned || r.IsUnsigned
+                ? l.Bits.CompareTo(r.Bits)
+                : unchecked((long)l.Bits).CompareTo(unchecked((long)r.Bits));
+
+        private Value ParseShift()
         {
             var l = ParseAdd();
             while (true)
             {
-                if (TryConsume("<<")) { l = l << (int)ParseAdd(); }
-                else if (TryConsume(">>")) { l = l >> (int)ParseAdd(); }
+                // The result has the type of the left operand only.
+                if (TryConsume("<<")) { l = new Value(l.Bits << unchecked((int)ParseAdd().Bits), l.IsUnsigned); }
+                else if (TryConsume(">>"))
+                {
+                    var count = unchecked((int)ParseAdd().Bits);
+                    var bits = l.IsUnsigned ? l.Bits >> count : unchecked((ulong)((long)l.Bits >> count));
+                    l = new Value(bits, l.IsUnsigned);
+                }
                 else { return l; }
             }
         }
 
-        private long ParseAdd()
+        private Value ParseAdd()
         {
             var l = ParseMul();
             while (true)
             {
-                if (TryConsume("+")) { l = l + ParseMul(); }
-                else if (TryConsume("-")) { l = l - ParseMul(); }
+                // Two's complement: + - * give the same bits under either type.
+                if (TryConsume("+")) { var r = ParseMul(); l = new Value(unchecked(l.Bits + r.Bits), l.IsUnsigned || r.IsUnsigned); }
+                else if (TryConsume("-")) { var r = ParseMul(); l = new Value(unchecked(l.Bits - r.Bits), l.IsUnsigned || r.IsUnsigned); }
                 else { return l; }
             }
         }
 
-        private long ParseMul()
+        private Value ParseMul()
         {
             var l = ParseUnary();
             while (true)
             {
-                if (TryConsume("*")) { l = l * ParseUnary(); }
-                else if (TryConsume("/")) { l = l / ParseUnary(); }
-                else if (TryConsume("%")) { l = l % ParseUnary(); }
+                if (TryConsume("*")) { var r = ParseUnary(); l = new Value(unchecked(l.Bits * r.Bits), l.IsUnsigned || r.IsUnsigned); }
+                else if (TryConsume("/")) { l = Divide(l, ParseUnary()); }
+                else if (TryConsume("%")) { l = Remainder(l, ParseUnary()); }
                 else { return l; }
             }
         }
 
-        private long ParseUnary()
+        private static Value Divide(Value l, Value r)
+            => l.IsUnsigned || r.IsUnsigned
+                ? new Value(l.Bits / r.Bits, true)
+                : Value.Signed(unchecked((long)l.Bits) / unchecked((long)r.Bits));
+
+        private static Value Remainder(Value l, Value r)
+            => l.IsUnsigned || r.IsUnsigned
+                ? new Value(l.Bits % r.Bits, true)
+                : Value.Signed(unchecked((long)l.Bits) % unchecked((long)r.Bits));
+
+        private Value ParseUnary()
         {
-            if (TryConsume("!")) { return ParseUnary() == 0 ? 1 : 0; }
-            if (TryConsume("~")) { return ~ParseUnary(); }
-            if (TryConsume("-")) { return -ParseUnary(); }
+            if (TryConsume("!")) { return Value.Bool(!ParseUnary().IsTrue); }
+            if (TryConsume("~")) { var v = ParseUnary(); return new Value(~v.Bits, v.IsUnsigned); }
+            if (TryConsume("-")) { var v = ParseUnary(); return new Value(unchecked(0UL - v.Bits), v.IsUnsigned); }
             if (TryConsume("+")) { return ParseUnary(); }
             return ParsePrimary();
         }
 
-        private long ParsePrimary()
+        private Value ParsePrimary()
         {
             var t = Peek();
-            if (t == null) { return 0; }
+            if (t == null) { return Value.Signed(0); }
             if (t == "(")
             {
                 _pos++;
@@ -319,10 +357,10 @@ public static class PreprocessorExpressionEvaluator
             }
             // Unresolved identifier → 0 (matches the C standard rule).
             _pos++;
-            return 0;
+            return Value.Signed(0);
         }
 
-        private long ParseDefined()
+        private Value ParseDefined()
         {
             string name;
             if (TryConsume("("))
@@ -334,7 +372,7 @@ public static class PreprocessorExpressionEvaluator
             {
                 name = Consume();
             }
-            return _isDefined(name) ? 1 : 0;
+            return Value.Bool(_isDefined(name));
         }
 
         private bool LookaheadIs(string twoChar)
@@ -349,20 +387,54 @@ public static class PreprocessorExpressionEvaluator
                 && (_tokens[_pos + 1].Content as string) == twoChar.Substring(1, 1);
         }
 
-        private static bool TryParseInt(string s, out long value)
+        private static bool TryParseInt(string s, out Value value)
         {
-            value = 0;
+            value = default;
             if (string.IsNullOrEmpty(s)) { return false; }
-            // Hex: 0x prefix
-            if (s.Length > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
-            {
-                return long.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
-            }
+            var digits = s.AsSpan().Trim();
+            // A host rewrite may hand back a token with its own sign: a signed value.
+            var sign = digits.Length > 0 && digits[0] is '-' or '+' ? digits[0] : '\0';
+            if (sign != '\0') { digits = digits[1..]; }
             // Strip trailing C int suffixes (u, U, l, L, ll, LL, ul, UL, ull, ULL).
-            var end = s.Length;
-            while (end > 0 && (s[end - 1] is 'u' or 'U' or 'l' or 'L')) { end--; }
-            if (end == 0) { return false; }
-            return long.TryParse(s.AsSpan(0, end), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+            var hasU = false;
+            while (digits.Length > 0 && digits[^1] is 'u' or 'U' or 'l' or 'L')
+            {
+                hasU |= digits[^1] is 'u' or 'U';
+                digits = digits[..^1];
+            }
+            if (!TryParseMagnitude(digits, out var magnitude)) { return false; }
+
+            if (sign == '\0')
+            {
+                value = new Value(magnitude, hasU || magnitude > long.MaxValue);
+                return true;
+            }
+            var limit = sign == '-' ? 1UL << 63 : long.MaxValue;
+            if (magnitude > limit) { return false; }
+            value = new Value(sign == '-' ? unchecked(0UL - magnitude) : magnitude, false);
+            return true;
+        }
+
+        // Hex with a 0x prefix, octal with a leading 0, else decimal. False for
+        // what is no constant or does not fit 64 bits.
+        private static bool TryParseMagnitude(ReadOnlySpan<char> digits, out ulong magnitude)
+        {
+            magnitude = 0;
+            if (digits.Length == 0) { return false; }
+            if (digits.Length > 2 && digits[0] == '0' && digits[1] is 'x' or 'X')
+            {
+                return ulong.TryParse(digits[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out magnitude);
+            }
+            if (digits[0] != '0')
+            {
+                return ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out magnitude);
+            }
+            foreach (var c in digits)
+            {
+                if (c is < '0' or > '7' || magnitude > ulong.MaxValue >> 3) { return false; }
+                magnitude = (magnitude << 3) | (uint)(c - '0');
+            }
+            return true;
         }
     }
 }
