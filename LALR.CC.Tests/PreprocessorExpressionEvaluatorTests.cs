@@ -55,6 +55,25 @@ public class PreprocessorExpressionEvaluatorTests
     [InlineData("defined X - 1 < 0")]
     // Signed arithmetic is as before.
     [InlineData("- 9223372036854775807 - 1 < 0")]
+    [InlineData("- 7 / 2 == - 3")]
+    [InlineData("7 / - 2 == - 3")]
+    [InlineData("- 7 % 2 == - 1")]
+    [InlineData("7 % - 2 == 1")]
+    // The right operand of a shift does not decide its type.
+    [InlineData("( 1 << 1u ) - 3 < 0")]
+    [InlineData("( 1u << 1 ) - 3 > 0")]
+    // Signed overflow wraps.
+    [InlineData("( - 9223372036854775807 - 1 ) / - 1 == - 9223372036854775807 - 1")]
+    [InlineData("( - 9223372036854775807 - 1 ) % - 1 == 0")]
+    // An operand C does not evaluate may divide by zero.
+    [InlineData("1 || 1 / 0")]
+    [InlineData("! ( 0 && 1 % 0 )")]
+    [InlineData("1 ? 1 : 1 / 0")]
+    [InlineData("0 ? 1 % 0 : 1")]
+    [InlineData("1 || ( 0 && 1 ) || 1 / 0")]
+    [InlineData("1 || ( 1 ? 1 / 0 : 0 )")]
+    // It still decides the type of ?:.
+    [InlineData("( 1 ? - 1 : 1u / 0 ) > 0")]
     public void TrueExpressions(string expression) => Assert.True(Evaluate(expression));
 
     [Theory]
@@ -94,6 +113,12 @@ public class PreprocessorExpressionEvaluatorTests
     [Theory]
     [InlineData("1 / 0")]
     [InlineData("1u % 0u")]
+    [InlineData("0 || 1 / 0")]
+    [InlineData("1 && 1 % 0")]
+    [InlineData("1 ? 1 / 0 : 0")]
+    [InlineData("0 ? 0 : 1 / 0")]
+    // Evaluated again after an operand that was not.
+    [InlineData("( 0 && 1 ) + 1 / 0")]
     public void DivisionByZeroThrows(string expression)
         => Assert.Throws<DivideByZeroException>(() => Evaluate(expression));
 }
