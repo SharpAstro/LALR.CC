@@ -31,8 +31,15 @@ namespace LALR.CC.LexicalGrammar;
 /// is past <c>long.MaxValue</c>, and the operators apply the usual arithmetic
 /// conversions: when either operand is unsigned, so is the operation.
 /// Comparisons, <c>!</c>, <c>&amp;&amp;</c>, <c>||</c> and <c>defined</c>
-/// give a signed 0 or 1. Integer overflow follows C# semantics (wrap).
-/// Division by zero throws; callers see the exception bubble up.
+/// give a signed 0 or 1. Integer overflow wraps, <c>INTMAX_MIN / -1</c>
+/// included (its remainder is 0). Division by zero throws and callers see the
+/// exception bubble up, except in an operand C does not evaluate: the right
+/// side of a decided <c>&amp;&amp;</c> or <c>||</c>, and the arm of
+/// <c>?:</c> not taken.
+/// </para>
+/// <para>
+/// A token that carries its own sign (only a host rewrite hands one back) is
+/// a signed value, whatever its suffix: <c>-5u</c> reads as the signed -5.
 /// </para>
 /// </remarks>
 public static class PreprocessorExpressionEvaluator
@@ -149,6 +156,9 @@ public static class PreprocessorExpressionEvaluator
         private readonly IReadOnlyList<Item> _tokens;
         private readonly Func<string, bool> _isDefined;
         private int _pos;
+        // Above 0 inside an operand C does not evaluate: it is parsed for its
+        // type only, so a division by zero there is no error.
+        private int _unevaluated;
 
         public Parser(IReadOnlyList<Item> tokens, Func<string, bool> isDefined)
         {
@@ -178,12 +188,20 @@ public static class PreprocessorExpressionEvaluator
             var cond = ParseLOr();
             if (TryConsume("?"))
             {
-                var thenV = ParseTernary();
-                var elseV = TryConsume(":") ? ParseTernary() : Value.Signed(0);
+                var thenV = ParseOperand(ParseTernary, !cond.IsTrue);
+                var elseV = TryConsume(":") ? ParseOperand(ParseTernary, cond.IsTrue) : Value.Signed(0);
                 // Both arms decide the type, the arm not taken included.
                 return new Value(cond.IsTrue ? thenV.Bits : elseV.Bits, thenV.IsUnsigned || elseV.IsUnsigned);
             }
             return cond;
+        }
+
+        private Value ParseOperand(Func<Value> parse, bool unevaluated)
+        {
+            if (unevaluated) { _unevaluated++; }
+            var value = parse();
+            if (unevaluated) { _unevaluated--; }
+            return value;
         }
 
         private Value ParseLOr()
@@ -191,7 +209,7 @@ public static class PreprocessorExpressionEvaluator
             var l = ParseLAnd();
             while (TryConsume("||"))
             {
-                var r = ParseLAnd();
+                var r = ParseOperand(ParseLAnd, l.IsTrue);
                 l = Value.Bool(l.IsTrue || r.IsTrue);
             }
             return l;
@@ -202,7 +220,7 @@ public static class PreprocessorExpressionEvaluator
             var l = ParseBOr();
             while (TryConsume("&&"))
             {
-                var r = ParseBOr();
+                var r = ParseOperand(ParseBOr, !l.IsTrue);
                 l = Value.Bool(l.IsTrue && r.IsTrue);
             }
             return l;
@@ -314,15 +332,27 @@ public static class PreprocessorExpressionEvaluator
             }
         }
 
-        private static Value Divide(Value l, Value r)
-            => l.IsUnsigned || r.IsUnsigned
-                ? new Value(l.Bits / r.Bits, true)
-                : Value.Signed(unchecked((long)l.Bits) / unchecked((long)r.Bits));
+        private Value Divide(Value l, Value r)
+        {
+            var isUnsigned = l.IsUnsigned || r.IsUnsigned;
+            if (r.Bits == 0 && _unevaluated > 0) { return new Value(0, isUnsigned); }
+            if (isUnsigned) { return new Value(l.Bits / r.Bits, true); }
+            var divisor = unchecked((long)r.Bits);
+            // .NET throws on long.MinValue / -1 even unchecked; negating wraps.
+            return divisor == -1
+                ? new Value(unchecked(0UL - l.Bits), false)
+                : Value.Signed(unchecked((long)l.Bits) / divisor);
+        }
 
-        private static Value Remainder(Value l, Value r)
-            => l.IsUnsigned || r.IsUnsigned
-                ? new Value(l.Bits % r.Bits, true)
-                : Value.Signed(unchecked((long)l.Bits) % unchecked((long)r.Bits));
+        private Value Remainder(Value l, Value r)
+        {
+            var isUnsigned = l.IsUnsigned || r.IsUnsigned;
+            if (r.Bits == 0 && _unevaluated > 0) { return new Value(0, isUnsigned); }
+            if (isUnsigned) { return new Value(l.Bits % r.Bits, true); }
+            var divisor = unchecked((long)r.Bits);
+            // .NET throws on long.MinValue % -1 too; any value % -1 is 0.
+            return Value.Signed(divisor == -1 ? 0 : unchecked((long)l.Bits) % divisor);
+        }
 
         private Value ParseUnary()
         {
